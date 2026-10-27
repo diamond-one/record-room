@@ -16,11 +16,11 @@ The desktop app includes its local service, downloader and audio converter. Pyth
 
 ## Start digging
 
-1. Open **Dig → Source → Manage channels** and add a YouTube collector, or choose **Crate → Import crate** to bring your favourites.
+1. Open **Dig** to explore the public starter channels, or choose **Crate → Import crate** to bring your favourites.
 2. Click a record to play it. Move the tonearm or click the grooves to explore.
 3. Press **Add to crate** to keep the record, or **Keep this bit** to save a timestamp.
 
-New installs start with an empty collection. Your records and channel lists stay yours.
+New installs include six public starter channels and 60 recent listings in Dig. **My Crate** starts empty until you save records. Your own records and channel lists stay yours.
 
 **My Crate** holds saved records. **Dig** presents up to ten discoveries. Both have search, Genre and Year filters. **Keep digging** or **D** replaces the discoveries without interrupting the record on the deck.
 
@@ -42,6 +42,8 @@ Downloaded or attached audio enables continuous linked pitch/speed, motor spin-u
 
 Open **Crate → Channel sources**, or **Dig → Source → Manage channels**.
 
+To move your complete channel list from the browser to the installed app, press **Export sources** in the browser, then **Import sources** in the desktop app and select that JSON file. Imports merge lists and keep existing sources. A version 0.2.0 installation with the original empty starter list receives the public starter on upgrade; deliberately emptied collections are preserved.
+
 ![Channel sources: add and manage your collectors](docs/channel-sources.png)
 
 - **Add:** paste a YouTube channel address. Name and genres are optional.
@@ -50,6 +52,17 @@ Open **Crate → Channel sources**, or **Dig → Source → Manage channels**.
 - **Remove:** remove a source, with **Undo removal** available. Saved records and downloaded audio remain.
 
 Search and filter sources to find working feeds or addresses needing attention. Channel-list JSON import is also supported. Public feeds expose recent uploads rather than complete histories. Channel genres are broad hints; years come from clear years in video titles, never upload dates.
+
+### Find more channels without an API key
+
+1. Open **Channel sources → Find more channels**.
+2. Choose a goal: **100, 500, or 2,000 working feeds**. Press **Find channels**.
+3. **Preview** the found channels. Press **Add source** to bring one into Dig, or **Skip** to leave it out.
+4. Use **Pause search** whenever you like. **Resume search** keeps completed checks, including after restarting the app.
+
+The search combines your existing sources with candidates from a [public historical music-channel archive](https://zenodo.org/records/4650046). It prioritises names associated with vinyl, archives, soul, jazz, funk, and rare records, then checks public feeds one at a time. **Candidates are not counted as working until they return recent listings.** A broad, English-focused 2019 archive cannot guarantee 2,000 suitable channels or that every listed upload plays; preview before adding.
+
+Nothing is added automatically. Your saved sources are preserved. **Export shortlist** saves the actual working-channel list as JSON. Public-feed checks need no API key and do not download audio. The collection supports up to 10,000 sources, with a bounded 50,000-record feed cache.
 
 ## Play it from an MPC
 

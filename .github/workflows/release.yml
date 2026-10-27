@@ -48,7 +48,7 @@ jobs:
           mapfile -d '' files < <(find release-assets -type f \( -name '*.exe' -o -name '*.dmg' -o -name '*.zip' -o -name '*.AppImage' -o -name '*.tar.gz' \) -print0)
           if [ "${#files[@]}" -lt 8 ]; then echo 'Missing platform installers.'; exit 1; fi
           if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$BUILD_SHA" --title "Record Room $tag" --draft --notes "A turntable and personal record crate for Windows, macOS and Linux. Includes MIDI Learn, channel source management, a chosen download folder, and permanent filtering of unavailable uploads. Installers are unsigned. macOS and Linux packages are built on native runners; hardware MIDI and desktop playback were verified on Windows."
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$BUILD_SHA" --title "Record Room $tag" --draft --notes "A turntable and personal record crate for Windows, macOS and Linux. Includes MIDI Learn, channel source management, public-feed channel discovery with a resumable shortlist, a chosen download folder, and permanent filtering of unavailable uploads. Installers are unsigned. macOS and Linux packages are built on native runners; hardware MIDI and desktop playback were verified on Windows."
           fi
           gh release upload "$tag" "${files[@]}" --repo "$GITHUB_REPOSITORY" --clobber
           gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest

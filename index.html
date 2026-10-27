@@ -52,6 +52,21 @@
   </section>
   <section id="sources-panel" class="sources-panel" data-listening-shortcuts="off" aria-label="Channel sources" hidden>
     <div class="sources-heading"><div><h2>Channel sources</h2><p>Add collectors you like. Preview their recent records before keeping them in your collection. Removing a source keeps saved records and downloaded audio.</p></div><button id="sources-close" type="button" aria-label="Close channel sources">Close</button></div>
+    <div class="source-transfer"><button id="sources-export" type="button">Export sources</button><button id="sources-import" type="button">Import sources</button><p>Move your channel list between the browser and desktop app. Imports add sources without removing the ones you already have.</p></div>
+    <details id="channel-builder" class="channel-builder">
+      <summary>Find more channels <span>Public feeds · no API key</span></summary>
+      <div class="builder-body">
+        <p>Build a shortlist from your sources and a public music-channel archive. Preview recent uploads, then add the collectors you like. New channels stay out of Dig until you add them.</p>
+        <form id="builder-form" class="builder-controls"><label>Working-feed goal<select id="builder-target"><option value="100">100 feeds</option><option value="500">500 feeds</option><option value="2000" selected>2,000 feeds</option></select></label><button class="source-primary" id="builder-start" type="submit">Find channels</button><button id="builder-pause" type="button" hidden>Pause search</button><button id="builder-export" type="button" hidden>Export shortlist</button></form>
+        <p id="builder-status" role="status">Search progress is saved. You can pause and resume later.</p>
+        <progress id="builder-progress" max="2000" value="0" aria-label="Working feeds found" hidden></progress>
+        <p id="builder-counts" class="builder-counts"></p>
+        <label class="builder-search">Search found channels<input id="builder-query" type="search" placeholder="Channel name" autocomplete="off"></label>
+        <div id="builder-results" class="builder-results" role="region" aria-label="Channel research results"></div>
+        <div id="builder-pagination" class="builder-pagination" hidden><button id="builder-previous" type="button">Previous</button><span id="builder-page"></span><button id="builder-next" type="button">Next</button></div>
+        <p class="builder-note">A working feed supplies recent listings; it does not guarantee that every upload plays. The archive is broad, English-focused, and from 2019. Priorities are keyword hints, so preview before adding. <a href="https://zenodo.org/records/4650046" target="_blank" rel="noopener noreferrer">About the source archive</a></p>
+      </div>
+    </details>
     <form id="source-form" class="source-form"><label>YouTube channel address<input id="source-url" type="url" required maxlength="300" placeholder="https://www.youtube.com/@collector"></label><label>Name <span class="visually-hidden">optional</span><input id="source-name" maxlength="160" placeholder="Optional"></label><label>Genres<input id="source-genres" maxlength="720" placeholder="Soul, Jazz, Funk"></label><button id="source-submit" class="source-primary" type="submit">Add channel</button><button id="source-cancel-edit" type="button" hidden>Cancel edit</button></form>
     <div class="sources-tools"><label>Find a source<input id="sources-search" type="search" placeholder="Channel name, address or genre"></label><label>Show<select id="sources-filter"><option value="all">All sources</option><option value="ready">Working feeds</option><option value="failed">Check address</option><option value="pending">Needs an address</option></select></label><span id="sources-count"></span></div>
     <div class="sources-message-row"><p id="sources-message" role="status"></p><button id="source-undo" type="button" hidden>Undo removal</button></div><div id="sources-list" class="sources-list" role="region" aria-label="Saved channel sources"></div><button id="sources-more" type="button" hidden>Show more</button>

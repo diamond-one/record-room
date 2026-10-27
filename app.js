@@ -63,6 +63,7 @@ function placeTrackIdentity(){
 }
 narrowLayout.addEventListener('change',placeTrackIdentity);placeTrackIdentity();
 const libraryUI=initLibraryControls({
+  onImportSources:()=>{importTarget='channels';$('json-file').click();},
   closeTools:()=>{$('crate-tools').open=false;showDownloads(false);$('midi-panel').hidden=true;$('midi-button').setAttribute('aria-expanded','false');},
   onPlay:record=>{void deck.preparePlayback().catch(()=>{});void selectRecord(normalizeCrate([record])[0],true);},
   onToggle:()=>{void togglePlay();},
@@ -679,9 +680,9 @@ $('json-file').addEventListener('change', async event => {
     const input = JSON.parse(await file.text());
     if(importTarget==='channels'||Array.isArray(input?.channels)){
       if(file.size>2000000)throw new Error('Choose a channel list smaller than 2 MB.');
-      const response=await fetch('/api/discovery/channels',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)}),result=await response.json();
+      const response=await fetch('/api/discovery/merge',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)}),result=await response.json();
       if(!response.ok)throw new Error(result.error||'Channel list could not be imported.');
-      discoveryState.version=-1;discoveryStarted=true;await loadDiscovery(false);changeLibraryTab('dig',true);status(`Imported ${result.total} channel leads.${result.pending?` ${result.pending} need a confirmed address.`:''} ${result.running?'Checking the available addresses in the background.':'Cached sources are ready.'} My Crate is unchanged.`);return;
+      discoveryState.version=-1;discoveryStarted=true;await loadDiscovery(false);changeLibraryTab('dig',true);status(`Channel sources imported. ${result.total} sources in your list; existing sources kept.${result.pending?` ${result.pending} need a confirmed address.`:''} ${result.running?'Checking available addresses.':'Cached sources are ready.'}`);return;
     }
     if(Array.isArray(input.recordRoom?.excludedIds))await excludeUnavailable(input.recordRoom.excludedIds.filter(id=>typeof id==='string'&&/^[\w-]{11}$/.test(id)));
     const imported = normalizeCrate(input), merged = new Map(records.map(r => [r.id, r]));
@@ -933,11 +934,12 @@ async function init() {
     else { const response = await fetch('data/crate.json'); if (!response.ok&&response.status!==404) throw new Error('Your starter crate could not load. Use Import crate to choose the JSON file.'); records = response.ok?normalizeCrate(await response.json()):[]; }
     catalogue=Array.isArray(stored.catalogue)?normalizeCrate(stored.catalogue):[...records];
     await loadDiscovery(false,false);
+    if(!records.length&&!stored.selected&&discoveryState.total>0)libraryTab='dig';
     const restoredTray=Array.isArray(stored.digRecords)?normalizeCrate(stored.digRecords):[];
     const restoredIds=[...new Set(Array.isArray(stored.digIds)?stored.digIds:[])],byId=new Map([...catalogue,...restoredTray,...liveCatalogue].map(record=>[record.id,record]));
     digBatch=filterRecords(restoredIds.map(id=>byId.get(id)).filter(Boolean),filters.dig).slice(0,10);digTray.current=digBatch.map(record=>record.id);
     if(liveCatalogue.length&&digBatch.some(record=>record.source!=='youtube-channel-feed'))digBatch=[];
-    const restore=records.find(r=>r.id===stored.selected)||digPool().find(r=>r.id===stored.selected)||(stored.selectedRecord?normalizeCrate([stored.selectedRecord])[0]:null)||records[0];
+    const restore=records.find(r=>r.id===stored.selected)||digPool().find(r=>r.id===stored.selected)||(stored.selectedRecord?normalizeCrate([stored.selectedRecord])[0]:null)||records[0]||digPool()[0];
     changeLibraryTab(libraryTab);
     if (restore) await selectRecord(restore);
     else status('Add a channel in Dig, or import a crate to start listening.');

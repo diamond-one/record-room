@@ -23,6 +23,8 @@ from urllib.parse import unquote, urlsplit, parse_qs
 from downloads import DownloadQueue, VIDEO_ID
 from discovery import ChannelLibrary
 from exclusions import ExcludedRecords
+from channel_builder import ChannelBuilder
+from seeding import seed_collection
 
 
 def decode_short_message(packed: int) -> list[int] | None:
@@ -262,12 +264,14 @@ class RecordRoomServer(ThreadingHTTPServer):
             raise ValueError("Record Room only accepts a loopback listening address.")
         self.root = (root or Path(__file__).parent).resolve()
         self.data = Path(data_directory).resolve() if data_directory else self.root/'data'
+        seed_collection(self.root,self.data)
         self.hub = EventHub()
         self.midi = midi or WindowsMidiInput(self.hub)
         self.exclusions = ExcludedRecords(self.data)
         self.downloads = DownloadQueue(self.root,data_directory=self.data,exclusions=self.exclusions)
         self.downloads.snapshot()  # Migrate known unavailable downloads before any lists are served.
         self.discovery = ChannelLibrary(self.root,data_directory=self.data)
+        self.builder = ChannelBuilder(self.data,self.discovery,self.exclusions)
         self._resources_closed = False
         super().__init__(address, RecordRoomHandler)
 
@@ -279,6 +283,7 @@ class RecordRoomServer(ThreadingHTTPServer):
             self._resources_closed = True
             self.midi.close()
             self.downloads.close()
+            self.builder.close()
             self.discovery.close()
             self.hub.close()
         super().server_close()
@@ -347,7 +352,18 @@ class RecordRoomHandler(BaseHTTPRequestHandler):
         elif path == "/api/midi/events":
             self._events()
         elif path == '/api/health':
-            self._json(HTTPStatus.OK,{'app':'Record Room','version':'0.2.0'})
+            self._json(HTTPStatus.OK,{'app':'Record Room','version':'0.2.1'})
+        elif path == '/api/channels/build':
+            try:
+                query=parse_qs(urlsplit(self.path).query)
+                offset=max(0,min(10000,int(query.get('offset',['0'])[0])))
+                self._json(HTTPStatus.OK,self.server.builder.snapshot(offset=offset,query=query.get('query',[''])[0][:160]))
+            except ValueError:self._json(HTTPStatus.BAD_REQUEST,{'error':'Choose a valid results page.'})
+        elif path == '/api/channels/build/preview':
+            try:self._json(HTTPStatus.OK,self.server.builder.preview(parse_qs(urlsplit(self.path).query).get('id',[''])[0]))
+            except ValueError as error:self._json(HTTPStatus.NOT_FOUND,{'error':str(error)})
+        elif path == '/api/channels/build/export':
+            self._json(HTTPStatus.OK,self.server.builder.export())
         elif path == '/api/discovery/preview':
             try:self._json(HTTPStatus.OK,self.server.discovery.preview(parse_qs(urlsplit(self.path).query).get('key',[''])[0]))
             except ValueError as error:self._json(HTTPStatus.NOT_FOUND,{'error':str(error)})
@@ -356,6 +372,8 @@ class RecordRoomHandler(BaseHTTPRequestHandler):
         elif path == "/api/discovery":
             version = parse_qs(urlsplit(self.path).query).get("version", [None])[0]
             self._json(HTTPStatus.OK, self.server.discovery.snapshot(version))
+        elif path == '/api/discovery/export':
+            self._json(HTTPStatus.OK,self.server.discovery.export_sources())
         elif path.startswith("/api/audio/"):
             self._audio(path.removeprefix("/api/audio/"))
         elif path.startswith("/api/"):
@@ -370,7 +388,7 @@ class RecordRoomHandler(BaseHTTPRequestHandler):
         if not self._context_is_safe(require_origin=True):
             return
         request_path = urlsplit(self.path).path
-        if request_path not in ('/api/collection/exclusions', "/api/midi/connect", "/api/downloads", "/api/downloads/cancel", '/api/downloads/directory', "/api/discovery/refresh", "/api/discovery/channels", '/api/discovery/add', '/api/discovery/remove', '/api/discovery/undo'):
+        if request_path not in ('/api/channels/build/start','/api/channels/build/pause','/api/channels/build/add','/api/channels/build/ignore','/api/collection/exclusions', "/api/midi/connect", "/api/downloads", "/api/downloads/cancel", '/api/downloads/directory', "/api/discovery/refresh", "/api/discovery/channels", '/api/discovery/merge', '/api/discovery/add', '/api/discovery/remove', '/api/discovery/undo'):
             self._json(HTTPStatus.NOT_FOUND, {"error": "Unknown Record Room request."})
             return
         if self.headers.get("Transfer-Encoding"):
@@ -392,6 +410,23 @@ class RecordRoomHandler(BaseHTTPRequestHandler):
         self.connection.settimeout(5)
         try:
             payload = json.loads(self.rfile.read(length))
+            if request_path.startswith('/api/channels/build/'):
+                try:
+                    if request_path.endswith('/start'):
+                        if not isinstance(payload,dict) or set(payload)!={'target'}:raise ValueError('Choose a working-feed target.')
+                        result=self.server.builder.start(payload['target'])
+                    elif request_path.endswith('/pause'):
+                        if payload!={}:raise ValueError('Send an empty pause request.')
+                        result=self.server.builder.pause()
+                    else:
+                        if not isinstance(payload,dict) or set(payload)!={'id'} or not isinstance(payload['id'],str):raise ValueError('Choose a channel from the search results.')
+                        if request_path.endswith('/add'):
+                            result={'discovery':self.server.builder.add_source(payload['id']),'builder':self.server.builder.snapshot()}
+                        else:result=self.server.builder.ignore(payload['id'])
+                    self._json(HTTPStatus.OK,result)
+                except ValueError as error:self._json(HTTPStatus.BAD_REQUEST,{'error':str(error)})
+                except (RuntimeError,OSError) as error:self._json(HTTPStatus.CONFLICT,{'error':str(error)})
+                return
             if request_path == '/api/collection/exclusions':
                 if not isinstance(payload,dict) or set(payload) != {'ids'}:
                     raise ValueError
@@ -414,6 +449,8 @@ class RecordRoomHandler(BaseHTTPRequestHandler):
                     elif request_path.endswith('/undo'):
                         if payload!={}:raise ValueError('Send an empty undo request.')
                         result=self.server.discovery.undo_remove()
+                    elif request_path.endswith('/merge'):
+                        result=self.server.discovery.merge_sources(payload)
                     else:
                         result = self.server.discovery.import_channels(payload)
                     self._json(HTTPStatus.OK, result)
@@ -464,7 +501,7 @@ class RecordRoomHandler(BaseHTTPRequestHandler):
             if any(part.startswith('.') for part in path.split('/') if part) or path.startswith(('/tools/', '/data/audio/', '/data/downloads')):
                 raise ValueError
             public = {'/', '/index.html', '/app.js', '/presentation.js', '/engine.js', '/mechanics.js', '/interactions.js', '/matrix.js', '/varispeed.js',
-                      '/style.css', '/listening.css', '/minimal.css', '/supplied.css', '/library.css', '/library.js', '/data/crate.json',
+                      '/style.css', '/listening.css', '/minimal.css', '/supplied.css', '/library.css', '/library.js', '/research.js', '/data/crate.json',
                       '/tests/audio-check.html', '/tests/audio-check.js'}
             if path not in public and not path.startswith('/assets/'):
                 raise ValueError

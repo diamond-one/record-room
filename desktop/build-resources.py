@@ -4,6 +4,7 @@ import os
 import shutil
 import subprocess
 import sys
+import json
 
 root=Path(__file__).resolve().parents[1]
 stage=root/'.build'/'resources'
@@ -13,13 +14,16 @@ subprocess.run([sys.executable,'-m','PyInstaller','--noconfirm','--clean','--one
                 '--specpath',str(root/'.build'),'--collect-all','yt_dlp','--collect-all','yt_dlp_ejs','--collect-all','certifi',str(root/'server.py')],check=True,cwd=root)
 shutil.copytree(root/'.build'/'service'/'record-room-service',stage/'backend',dirs_exist_ok=True)
 web=stage/'web';web.mkdir(exist_ok=True)
-for name in ['index.html','app.js','engine.js','interactions.js','mechanics.js','matrix.js','presentation.js','varispeed.js','library.js','style.css','listening.css','minimal.css','supplied.css','library.css']:
+for name in ['index.html','app.js','engine.js','interactions.js','mechanics.js','matrix.js','presentation.js','varispeed.js','library.js','research.js','style.css','listening.css','minimal.css','supplied.css','library.css']:
     shutil.copy2(root/name,web/name)
 shutil.copytree(root/'assets',web/'assets',dirs_exist_ok=True)
 (web/'data').mkdir(exist_ok=True)
-# Collection data never ships in public installers. Existing app profiles are untouched.
-(web/'data'/'channels.json').write_text('{"channels":[]}',encoding='utf-8')
-(web/'data'/'discovery.json').write_text('{"version":0,"states":{},"records":[]}',encoding='utf-8')
+# Only the independently sourced public starter ships; personal collection data never does.
+starter=json.loads((root/'resources'/'starter-library.json').read_text(encoding='utf-8'))
+(web/'resources').mkdir(exist_ok=True)
+shutil.copy2(root/'resources'/'starter-library.json',web/'resources'/'starter-library.json')
+(web/'data'/'channels.json').write_text(json.dumps({'schemaVersion':2,'starterRevision':starter['starterRevision'],'channels':starter['channels']},ensure_ascii=False),encoding='utf-8')
+(web/'data'/'discovery.json').write_text(json.dumps(starter['discovery'],ensure_ascii=False),encoding='utf-8')
 (web/'data'/'crate.json').write_text('[]',encoding='utf-8')
 binary=stage/'bin';binary.mkdir(exist_ok=True)
 ffmpeg=subprocess.check_output(['node','-e','process.stdout.write(require("ffmpeg-static"))'],cwd=root,text=True).strip()

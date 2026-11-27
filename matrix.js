@@ -23,7 +23,16 @@ const FONT = {
  '%':['11001','11010','00100','01000','10110','00110','00000'], ' ':Array(7).fill('00000')
 };
 
+const lastDisplays = new WeakMap();
 export function drawMatrix(canvas, {time=0,duration=0,rate=1,local=false,grooves=null,state='Stopped'}={}) {
+ const progress=duration?Math.min(1,time/duration):0;
+ // Redraw only when a visible dot or label changes, retaining full playback
+ // timing and the existing display resolution.
+ const key=[canvas.width,canvas.height,Math.floor(Math.max(0,time)),local,
+  local?(rate*100/3).toFixed(1):rate.toFixed(2),state,
+  Math.round(progress*51),Math.floor(progress*52)].join('|');
+ const previous=lastDisplays.get(canvas);
+ if(previous?.key===key&&previous.grooves===grooves)return;
  const ctx=canvas.getContext('2d'); ctx.fillStyle='#101212';ctx.fillRect(0,0,192,288);
  const dot=(x,y,color='#e4ece5')=>{ctx.beginPath();ctx.arc(x*3+1.5,y*3+1.5,1,0,Math.PI*2);ctx.fillStyle=color;ctx.fill();};
  for(let y=5;y<91;y++)for(let x=3;x<61;x++)dot(x,y,'#242b27');
@@ -31,7 +40,6 @@ export function drawMatrix(canvas, {time=0,duration=0,rate=1,local=false,grooves
  text(local?'VINYL':'STREAM',12);
  const secs=Math.max(0,Math.floor(time)), minutes=Math.floor(secs/60);
  text(`${String(minutes).padStart(2,'0')}:${String(secs%60).padStart(2,'0')}`,26,minutes<100?2:1);
- const progress=duration?Math.min(1,time/duration):0;
  if(local&&grooves?.length){
   for(let x=0;x<52;x++){const energy=grooves[Math.min(grooves.length-1,Math.floor(x/52*grooves.length))],height=Math.max(1,Math.round(energy*9));for(let y=-height;y<=height;y++)dot(x+6,57+y,x/52<=progress?'#e7eee7':'#748177');}
  }else{for(let x=6;x<58;x++)dot(x,57,x/52<=progress?'#e7eee7':'#748177');}
@@ -40,4 +48,5 @@ export function drawMatrix(canvas, {time=0,duration=0,rate=1,local=false,grooves
  text(state==='Speeding up'?'SPIN UP':state==='Slowing down'?'BRAKING':state.slice(0,9),85);
  const description=`${local?'Vinyl':'Stream'}, ${minutes}:${String(secs%60).padStart(2,'0')}, ${rate.toFixed(2)} times speed, ${state}`;
  if(canvas.getAttribute('aria-label')!==description)canvas.setAttribute('aria-label',description);
+ lastDisplays.set(canvas,{key,grooves});
 }

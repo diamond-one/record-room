@@ -301,7 +301,9 @@ export class DeckAudio extends EventTarget {
       const context = this._audioContext();
       const bytes = await file.arrayBuffer();
       if (generation !== this._generation || this._destroyed) return null;
-      const buffer = await context.decodeAudioData(bytes.slice(0));
+      // The decoder owns this fresh buffer; duplicating a full album doubles
+      // compressed-audio memory during loading without preserving useful data.
+      const buffer = await context.decodeAudioData(bytes);
       if (generation !== this._generation || this._destroyed) return null;
       if (!Number.isFinite(buffer.duration) || buffer.duration <= 0) throw new Error('This file contains no playable audio.');
       this._deactivate();

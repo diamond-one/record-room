@@ -169,3 +169,14 @@ export function learnPadInput(signal,{pad,profile={},reserved=[],pending=null}={
   if(reserved.some(m=>samePadSignal(signal,m)))return {status:'reserved'};
   return [13,14].includes(pad)?{status:'release',signal}:{status:'learned',signal,releaseVerified:false};
 }
+
+/** Pick the next distinct record, skipping failures without cycling forever. */
+export function nextQueueRecord(records,currentId,failed=new Set()) {
+  const unique=[...new Map(records.filter(r=>r?.id).map(r=>[r.id,r])).values()];
+  const start=unique.findIndex(r=>r.id===currentId);
+  for(let step=1;step<=unique.length;step++){
+    const record=unique[(start+step)%unique.length];
+    if(record.id!==currentId&&!failed.has(record.id))return record;
+  }
+  return null;
+}

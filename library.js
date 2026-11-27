@@ -1,20 +1,31 @@
 /** Source management and the record collection folder; no hardware or transport state here. */
-export function initLibraryControls({onDiscovery,onPlay,onToggle,closeTools}){
+import {initChannelResearch} from './research.js';
+export function initLibraryControls({onDiscovery,onPlay,onToggle,onImportSources,closeTools}){
   const $=id=>document.getElementById(id);
   let discovery={channels:[]},downloads={},limit=60,previewKey=null,previewToken=0,editing=null,lastKey='',playback={},playbackKey='';
+  const unavailable=new Set();
   const make=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;};
   const menuButton=make('button','','Channel sources');menuButton.id='manage-sources-menu';menuButton.type='button';$('import-button').after(menuButton);
   const manageButton=make('button','','Manage channels');manageButton.id='manage-sources';manageButton.type='button';$('refresh-channels').before(manageButton);
   const previewStatus=make('p');previewStatus.id='source-preview-playback';previewStatus.setAttribute('role','status');$('source-preview-records').before(previewStatus);
+  const research=initChannelResearch({onDiscovery:result=>receive(result),onPreview:result=>previewSource({key:result.channel_id,name:result.name,url:result.url},'/api/channels/build/preview?id='+encodeURIComponent(result.channel_id))});
   const message=(text,error=false)=>{$('sources-message').textContent=text;$('sources-message').classList.toggle('error',error);};
+  $('sources-import').addEventListener('click',onImportSources);
+  $('sources-export').addEventListener('click',async()=>{
+    try{
+      const response=await fetch('/api/discovery/export');if(!response.ok)throw new Error('Your channel list could not be exported. Try again.');
+      const result=await response.json(),url=URL.createObjectURL(new Blob([JSON.stringify(result,null,2)],{type:'application/json'})),link=document.createElement('a');
+      link.href=url;link.download='record-room-channel-sources.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);message(`Exported ${result.channels.length} channel sources. Import this file in your other Record Room app.`);
+    }catch(error){message(error.message,true);}
+  });
   async function request(path,body){
     const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     const result=await response.json();if(!response.ok)throw new Error(result.error||'Please try again.');return result;
   }
-  function receive(result){discovery=result;onDiscovery(result);renderSources();}
-  function showSources(){closeTools();$('sources-panel').hidden=false;$('sources-panel').scrollIntoView({block:'start',behavior:'instant'});$('sources-close').focus({preventScroll:true});renderSources();}
+  function receive(result){discovery=result;onDiscovery(result);renderSources();research.refreshIfOpen();}
+  function showSources(){closeTools();$('sources-panel').hidden=false;$('sources-panel').scrollIntoView({block:'start',behavior:'instant'});$('sources-close').focus({preventScroll:true});renderSources();research.refreshIfOpen();}
   $('manage-sources').addEventListener('click',showSources);$('manage-sources-menu').addEventListener('click',showSources);
-  $('sources-close').addEventListener('click',()=>{$('sources-panel').hidden=true;($('manage-sources').getClientRects().length?$('manage-sources'):$('crate-tools').querySelector('summary')).focus({preventScroll:true});});
+  $('sources-close').addEventListener('click',()=>{research.close();$('sources-panel').hidden=true;($('manage-sources').getClientRects().length?$('manage-sources'):$('crate-tools').querySelector('summary')).focus({preventScroll:true});});
   for(const id of ['sources-search','sources-filter'])$(id).addEventListener(id==='sources-search'?'input':'change',()=>{limit=60;renderSources();});
   $('sources-more').addEventListener('click',()=>{limit+=60;renderSources();});
   $('source-cancel-edit').addEventListener('click',resetForm);
@@ -49,14 +60,16 @@ export function initLibraryControls({onDiscovery,onPlay,onToggle,closeTools}){
     if(!filtered.length)fragment.append(make('p','sources-empty',all.length?'No sources match. Clear the search or change the filter.':'Add your first YouTube channel above.'));
     $('sources-list').replaceChildren(fragment);
   }
-  async function previewSource(channel){
+  async function previewSource(channel,endpoint=null){
     previewKey=channel.key;const token=++previewToken;renderSources();$('source-preview').hidden=false;$('source-preview-title').textContent=channel.name||channel.seedName;$('source-preview-records').replaceChildren(make('p','','Loading recent records…'));
     const link=$('source-preview-link');link.hidden=!channel.url;link.href=channel.url||'#';
     try{
-      const response=await fetch('/api/discovery/preview?key='+encodeURIComponent(channel.key));const result=await response.json();if(token!==previewToken)return;if(!response.ok)throw new Error(result.error);
+      const response=await fetch(endpoint||'/api/discovery/preview?key='+encodeURIComponent(channel.key));const result=await response.json();if(token!==previewToken)return;if(!response.ok)throw new Error(result.error);
+      for(const id of result.excludedIds||[])unavailable.add(id);
       const fragment=document.createDocumentFragment();
       for(const record of result.records){
-        const button=make('button','source-preview-track');button.type='button';button.dataset.recordId=record.id;button.dataset.recordTitle=record.title;button.setAttribute('aria-label',`Play ${record.title}`);const img=make('img');img.src=`https://i.ytimg.com/vi/${record.youtubeId}/hqdefault.jpg`;img.alt='';img.loading='lazy';
+        if(unavailable.has(record.youtubeId))continue;
+        const button=make('button','source-preview-track');button.type='button';button.dataset.recordId=record.id||record.youtubeId;button.dataset.recordTitle=record.title;button.setAttribute('aria-label',`Play ${record.title}`);const img=make('img');img.src=`https://i.ytimg.com/vi/${record.youtubeId}/hqdefault.jpg`;img.alt='';img.loading='lazy';
         button.append(img,make('span','',record.title));button.addEventListener('click',()=>{if(playback.id===record.id&&!playback.error)onToggle();else onPlay(record);});fragment.append(button);
       }
       if(!result.records.length)fragment.append(make('p','',channel.url?'No cached records yet. Check channels, or edit this source’s address.':'Add a channel address with Edit to preview its records.'));
@@ -75,6 +88,6 @@ export function initLibraryControls({onDiscovery,onPlay,onToggle,closeTools}){
   $('collection-open').hidden=!window.recordRoom;
   $('collection-choose').addEventListener('click',async()=>{try{const path=await window.recordRoom.chooseDownloadDirectory();if(path){$('collection-directory').value=path;await saveDirectory(path);}}catch(error){$('collection-message').textContent=error.message;}});
   $('collection-open').addEventListener('click',async()=>{try{await window.recordRoom.openDownloadDirectory();}catch(error){$('collection-message').textContent=error.message;}});
-  function updateDownloads(state){downloads=state;const input=$('collection-directory');if(document.activeElement!==input)input.value=state.audioDirectory||'';for(const id of ['collection-save','collection-choose'])$(id).disabled=!!state.active;}
+  function updateDownloads(state){downloads=state;for(const id of state.excludedIds||[])unavailable.add(id);for(const button of $('source-preview-records').querySelectorAll('[data-record-id]'))if(unavailable.has(button.dataset.recordId))button.remove();const input=$('collection-directory');if(document.activeElement!==input)input.value=state.audioDirectory||'';for(const id of ['collection-save','collection-choose'])$(id).disabled=!!state.active;}
   return {updateDownloads,updatePlayback(state){playback=state;const key=JSON.stringify(state);if(key===playbackKey)return;playbackKey=key;for(const button of $('source-preview-records').querySelectorAll('[data-record-id]')){const active=state.id===button.dataset.recordId;button.setAttribute('aria-pressed',String(active&&state.playing));button.setAttribute('aria-label',`${active&&state.playing?'Pause':'Play'} ${button.dataset.recordTitle}`);if(active)$('source-preview-playback').textContent=state.error?state.error:state.loading?'Loading record…':state.playing?'Playing — select this record again to pause.':'Paused — select this record again to play.';}},updateDiscovery(state){discovery=state;const key=JSON.stringify([state.channels,state.running,state.canUndo]);if(key!==lastKey){lastKey=key;if(!$('sources-panel').hidden)renderSources();}}};
 }

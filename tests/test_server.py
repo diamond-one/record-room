@@ -71,6 +71,18 @@ class MessageTests(unittest.TestCase):
 
 
 class ServerTests(unittest.TestCase):
+    def test_channel_research_is_idle_until_requested_and_rejects_unsafe_requests(self):
+        status,_,body=self.request('GET','/api/channels/build')
+        self.assertEqual(status,200);self.assertEqual(json.loads(body)['working'],0)
+        self.assertFalse(json.loads(body)['running'])
+        headers={'Content-Type':'application/json','Origin':self.origin}
+        self.assertEqual(self.request('POST','/api/channels/build/start',json.dumps({'target':True}),headers)[0],400)
+        self.assertEqual(self.request('POST','/api/channels/build/start',json.dumps({'target':100}),dict(headers,Origin='https://evil.test'))[0],403)
+        self.assertEqual(self.request('GET','/api/channels/build/preview?id=missing')[0],404)
+        self.assertEqual(json.loads(self.request('GET','/api/channels/build/export')[2])['channels'],[])
+        self.assertEqual(self.request('GET','/data/channel-builder/state.json')[0],403)
+        self.assertEqual(self.request('GET','/api/channels/build?offset=invalid')[0],400)
+
     def test_unavailable_records_are_excluded_from_discovery_and_channel_previews(self):
         identifier='ItXxsxlSrQQ'
         self.server.discovery.records[identifier]={'youtubeId':identifier,'title':'Southern Man'}

@@ -1,6 +1,6 @@
 import {DeckAudio, normalizeCrate as normalizeInput, formatTime, analyseGrooves, scanTarget, pitchFromCC, Pickup} from './engine.js';
 import {needleAngle,advancePlatter} from './mechanics.js';
-import {shortcutAction, ShuffleCrate, DiscoveryTray, filterRecords, MPC_PAD_ORDER, padDescription, padMidiSignal, samePadSignal, cleanPadMappings, MidiPadRouter, PadTransport, learnPadInput} from './interactions.js';
+import {shortcutAction, nextQueueRecord, ShuffleCrate, DiscoveryTray, filterRecords, MPC_PAD_ORDER, padDescription, padMidiSignal, samePadSignal, cleanPadMappings, MidiPadRouter, PadTransport, learnPadInput} from './interactions.js';
 import {GROOVES, rateToFader, faderToRate, faderArtworkOffset, youtubeProblem, downloadProblem, stepStreamRate, explainDownloadError, orderedDownloads} from './presentation.js';
 import {drawMatrix} from './matrix.js';
 import {initLibraryControls} from './library.js';
@@ -44,6 +44,7 @@ let midiPort = null, midiConnection = null, midiEvents = null, webMidi = null, l
 let animationAngle = 0, previousFrame = performance.now(), lastInterfaceTick = 0, lastDuration = 0;
 let pendingInitialSeek = null;
 let selectionFailed = false;
+const failedPlayback = new Set();
 let sourceLoading = false, wantedPlaying = false, spaceHandled = false, lastRatesKey = '';
 let motorFeel = ['quick', 'natural', 'heavy'].includes(stored.motorFeel) ? stored.motorFeel : 'natural';
 const randomCrate = new ShuffleCrate();
@@ -63,6 +64,7 @@ function placeTrackIdentity(){
 }
 narrowLayout.addEventListener('change',placeTrackIdentity);placeTrackIdentity();
 const libraryUI=initLibraryControls({
+  onImportSources:()=>{importTarget='channels';$('json-file').click();},
   closeTools:()=>{$('crate-tools').open=false;showDownloads(false);$('midi-panel').hidden=true;$('midi-button').setAttribute('aria-expanded','false');},
   onPlay:record=>{void deck.preparePlayback().catch(()=>{});void selectRecord(normalizeCrate([record])[0],true);},
   onToggle:()=>{void togglePlay();},
@@ -349,8 +351,9 @@ function setSourceAppearance() {
 function playingIntent() { return sourceLoading || deck.buffering ? wantedPlaying : deck.playing && !deck.motorStopping; }
 function motorSettings() { return {quick: {glide: .08, start: .16, stop: .22}, natural: {glide: .28, start: .38, stop: .65}, heavy: {glide: .65, start: .8, stop: 1.2}}[motorFeel]; }
 function changeRate(rate) { return deck.setRate(rate, {glide: motorSettings().glide}); }
-async function selectRecord(record, autoPlay = playingIntent(), startAt = null) {
+async function selectRecord(record, autoPlay = playingIntent(), startAt = null, automatic = false) {
   if(!record||excludedIds.has(record.youtubeId))return;
+  if(!automatic)failedPlayback.clear();
   padTransport.cancelHold();padRouter.clear();
   const token = ++loading; clearTimeout(seekTimer); pendingInitialSeek = null; deck.pause(); selected = record;
   updateSleeveDisplay(record);
@@ -461,7 +464,22 @@ deck.addEventListener('change', () => {
 deck.addEventListener('error', event => {
   const {message,code,videoId}=event.detail;
   if(videoId&&selected?.youtubeId!==videoId)return;
-  if(!deck.isLocal&&selected&&Number(code)===100){const id=selected.youtubeId;void excludeUnavailable([id]);status('Unavailable upload removed from your lists.');return;}
+  if(!deck.isLocal&&selected&&[2,5,100,101,150].includes(Number(code))){
+    const failed=selected,resume=wantedPlaying;
+    failedPlayback.add(failed.id);
+    const next=nextQueueRecord(visibleRecords(),failed.id,failedPlayback);
+    if(Number(code)===100)void excludeUnavailable([failed.youtubeId]);
+    else {streamProblems[failed.id]={code,message};save();renderCrate();}
+    // Invalidate late failures from the previous selection; yield until its
+    // current YouTube callback has finished before loading the next record.
+    const token=loading;
+    wantedPlaying=false;selectionFailed=!!selected;
+    status(next?(resume?'This upload cannot play. Skipping to the next record…':'This upload cannot play. Choose another record or press Next.'):'No more playable records in this selection. Choose another record or keep digging.',!next);
+    $('playback-recovery').hidden=!selected;
+    $('recovery-youtube').href=$('source-link').href;
+    if(next&&resume)queueMicrotask(()=>{if(token===loading)void selectRecord(next,true,null,true);});
+    return;
+  }
   if(!deck.isLocal&&selected){streamProblems[selected.id]={code,message};save();renderCrate();}
   wantedPlaying=false;status(message,true);$('playback-recovery').hidden=false;
   $('recovery-youtube').href=$('source-link').href;
@@ -469,7 +487,9 @@ deck.addEventListener('error', event => {
 deck.addEventListener('ended',()=>{
   // A held audition, manual stop, or needle drag must never start another record.
   if(sourceLoading||selectionFailed||needleLifted||seeking||padTransport.gate!==null)return;
-  adjacent(1,true);
+  const next=nextQueueRecord(visibleRecords(),selected?.id,failedPlayback);
+  if(next)void selectRecord(next,true,null,true);
+  else {wantedPlaying=false;status('End of this selection. Choose another record or keep digging.');}
 });
 $('retry-record').addEventListener('click',()=>{if(selected)selectRecord(selected,true);});
 
@@ -636,7 +656,7 @@ document.addEventListener('pointerdown',event=>{if(!$('crate-tools').contains(ev
 $('crate-tools').addEventListener('keydown',event=>{if(event.key==='Escape'){$('crate-tools').open=false;$('crate-tools').querySelector('summary').focus();}});
 for(const link of document.querySelectorAll('[data-surface]'))link.addEventListener('click',()=>{const target=link.dataset.surface==='crate'?$('crate-surface'):$('listening-surface');target.focus({preventScroll:true});});
 setInterval(()=>refreshDownloads(),2000);
-$('prev-button').addEventListener('click', () => adjacent(-1)); $('next-button').addEventListener('click', () => adjacent(1));
+$('prev-button').addEventListener('click', () => adjacent(-1,true)); $('next-button').addEventListener('click', () => adjacent(1,true));
 function randomRecord() {
   const next = randomCrate.next(visibleRecords(), selected?.id);
   if (next) selectRecord(next);
@@ -679,9 +699,9 @@ $('json-file').addEventListener('change', async event => {
     const input = JSON.parse(await file.text());
     if(importTarget==='channels'||Array.isArray(input?.channels)){
       if(file.size>2000000)throw new Error('Choose a channel list smaller than 2 MB.');
-      const response=await fetch('/api/discovery/channels',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)}),result=await response.json();
+      const response=await fetch('/api/discovery/merge',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)}),result=await response.json();
       if(!response.ok)throw new Error(result.error||'Channel list could not be imported.');
-      discoveryState.version=-1;discoveryStarted=true;await loadDiscovery(false);changeLibraryTab('dig',true);status(`Imported ${result.total} channel leads.${result.pending?` ${result.pending} need a confirmed address.`:''} ${result.running?'Checking the available addresses in the background.':'Cached sources are ready.'} My Crate is unchanged.`);return;
+      discoveryState.version=-1;discoveryStarted=true;await loadDiscovery(false);changeLibraryTab('dig',true);status(`Channel sources imported. ${result.total} sources in your list; existing sources kept.${result.pending?` ${result.pending} need a confirmed address.`:''} ${result.running?'Checking available addresses.':'Cached sources are ready.'}`);return;
     }
     if(Array.isArray(input.recordRoom?.excludedIds))await excludeUnavailable(input.recordRoom.excludedIds.filter(id=>typeof id==='string'&&/^[\w-]{11}$/.test(id)));
     const imported = normalizeCrate(input), merged = new Map(records.map(r => [r.id, r]));
@@ -933,11 +953,12 @@ async function init() {
     else { const response = await fetch('data/crate.json'); if (!response.ok&&response.status!==404) throw new Error('Your starter crate could not load. Use Import crate to choose the JSON file.'); records = response.ok?normalizeCrate(await response.json()):[]; }
     catalogue=Array.isArray(stored.catalogue)?normalizeCrate(stored.catalogue):[...records];
     await loadDiscovery(false,false);
+    if(!records.length&&!stored.selected&&discoveryState.total>0)libraryTab='dig';
     const restoredTray=Array.isArray(stored.digRecords)?normalizeCrate(stored.digRecords):[];
     const restoredIds=[...new Set(Array.isArray(stored.digIds)?stored.digIds:[])],byId=new Map([...catalogue,...restoredTray,...liveCatalogue].map(record=>[record.id,record]));
     digBatch=filterRecords(restoredIds.map(id=>byId.get(id)).filter(Boolean),filters.dig).slice(0,10);digTray.current=digBatch.map(record=>record.id);
     if(liveCatalogue.length&&digBatch.some(record=>record.source!=='youtube-channel-feed'))digBatch=[];
-    const restore=records.find(r=>r.id===stored.selected)||digPool().find(r=>r.id===stored.selected)||(stored.selectedRecord?normalizeCrate([stored.selectedRecord])[0]:null)||records[0];
+    const restore=records.find(r=>r.id===stored.selected)||digPool().find(r=>r.id===stored.selected)||(stored.selectedRecord?normalizeCrate([stored.selectedRecord])[0]:null)||records[0]||digPool()[0];
     changeLibraryTab(libraryTab);
     if (restore) await selectRecord(restore);
     else status('Add a channel in Dig, or import a crate to start listening.');

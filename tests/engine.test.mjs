@@ -99,6 +99,17 @@ class FakeContext {
 }
 const file = (name = 'record.wav') => ({ name, arrayBuffer: async () => new ArrayBuffer(4) });
 
+test('local decoder receives the original audio bytes without an album-sized copy',async()=>{
+ const original=globalThis.AudioContext,bytes=new ArrayBuffer(32);
+ class OwnedContext extends FakeContext {
+  async decodeAudioData(input){assert.equal(input,bytes);return super.decodeAudioData(input);}
+ }
+ globalThis.AudioContext=OwnedContext;
+ const deck=new DeckAudio();
+ try {assert.equal((await deck.attachLocal({name:'album.flac',arrayBuffer:async()=>bytes})).duration,100);}
+ finally {deck.destroy();globalThis.AudioContext=original;}
+});
+
 test('local playback preserves elapsed source time across rate changes, pause and seek', async () => {
   const original = globalThis.AudioContext;
   globalThis.AudioContext = FakeContext;
